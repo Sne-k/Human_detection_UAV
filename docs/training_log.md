@@ -4144,3 +4144,107 @@ Live, the hint uses the state held at each frame's capture rather than the
 interpolated state the geolocation delay line waits for, so a step can lag
 the image by up to a telemetry period; during roll-in that is a few pixels,
 inside the tolerance.
+
+---
+
+## 56. The Board Is a Raspberry Pi 4
+
+The companion computer bought is a Raspberry Pi 4 Model B with 8 GB - four
+Cortex-A72 cores at 1.8 GHz - not the Pi 5 every estimate so far assumed.
+Memory is a non-issue: 150 MB measured against 8 GB. Compute is roughly two
+to three times slower per core than a Pi 5.
+
+### Re-derived budget
+
+The whole payload, measured on the development CPU over 640 x 512 mission
+frames with telemetry: 70 ms per frame; 60 ms with camera motion at half
+scale. At 6-15x for a Pi 4, that is **1.0-2.4 FPS** (1.1-2.8 with half-scale
+camera motion). Coverage clears at every altitude, three-frame confirmation
+clears at 100 m and above and is marginal at 60 m, and the 15-frame movement
+window fails everywhere. The mission is detect-and-report at 100 m or above,
+with movement labels where the frame-drop rules of section 52 allow them.
+`deployment_target.md` section 3g has the table.
+
+### What changed for it
+
+**The payload was not running the engine it was budgeted on.** Every
+companion-computer estimate in this project was measured with ONNX Runtime,
+but the payload's detector ran the `.pt` weights through PyTorch even on a
+CPU. It now has an ONNX Runtime backend that decodes the raw head itself -
+the same strict score threshold, NMS and 300-box cap Ultralytics applies -
+selected automatically with `--device cpu`. On 97 test images at both
+operating points it returns the same boxes and scores to 0.000 px and
+0.0000, and it is 20 % faster on the development CPU (41.6 ms against 53.0
+ms). PyTorch is still needed on the board, for the tracker.
+
+**Camera motion at half scale.** `--ego-scale 0.5` runs flow on a half-size
+frame: 7.3 ms instead of 18.5 ms per frame on the development CPU, per-step
+error 0.15 px instead of 0.06 (p95), drift over a 600-frame pass 135 px
+instead of 32 - about 3 px across a movement window. Off by default; the
+board decides.
+
+**A measurement ready to run.** `benchmark_pi.py` times the detector on both
+engines, camera motion at both scales and the whole payload, records the
+SoC temperature and the firmware's throttling flags, and checks the measured
+rate against the mission. The release package now carries a 30 s, 640 x 512
+benchmark clip with telemetry, so one folder copied to the Pi holds
+everything. `docs/raspberry_pi_setup.md` is the procedure.
+
+**No accelerator path.** The Hailo AI HAT+ held in reserve needs a Pi 5's
+PCIe connector, and a Coral USB accelerator needs a fully integer model -
+which cost 406 people in section 35. The remaining levers are software.
+
+---
+
+## 57. First Measurement on the Raspberry Pi 4
+
+The board is a Raspberry Pi 4 Model B Rev 1.5 with 8 GB, running Raspberry
+Pi OS 64-bit (Debian 13, Python 3.13), reached over a direct Ethernet cable.
+It was powered from a laptop USB port, which is not enough: it browned out
+and rebooted twice during the software install, leaving three packages with
+damaged files that had to be found by checking every installed file against
+pip's records and reinstalled. Measurements were therefore taken on two
+cores (`taskset -c 0,1`, two inference threads).
+
+### Two things that would have been wrong
+
+**PyPI's PyTorch for aarch64 is the CUDA build.** A plain `pip install
+ultralytics` began downloading gigabytes of NVIDIA libraries for a board
+with no NVIDIA GPU. PyTorch is installed from its CPU index instead
+(`docs/raspberry_pi_setup.md`).
+
+**The payload was running the deployed model at the wrong size, on the
+wrong engine.** Given weights by path - as on the board - it assumed a
+640 x 480 webcam input. The thermal model, trained at 640 x 512, was
+letterboxed into the wrong shape, and its ONNX export was rejected for not
+matching, so the payload fell back to PyTorch without saying so: the first
+two-core run measured 1.16 FPS with the detector taking 822 ms, which is
+PyTorch's time, not ONNX Runtime's 406 ms. `trained_shape()` now reads the
+input size from the ONNX export or the checkpoint's training arguments; a
+test pins it.
+
+### Measured (two cores)
+
+| Stage | Median | p95 |
+|-------|-------:|----:|
+| Detector, ONNX Runtime | 412 ms | 422 ms |
+| Detector, PyTorch | 872 ms | 1,870 ms |
+| Camera motion, full scale | 30 ms | 73 ms |
+| Camera motion, half scale | 13 ms | 14 ms |
+| **Whole payload** | **439 ms (1.99 FPS)** | 1,083 ms |
+| **Whole payload, half-scale camera motion** | **418 ms (2.29 FPS)** | 426 ms |
+
+ONNX Runtime is 2.1x faster than PyTorch for the detector on this board -
+more than the 1.3x on the development CPU. The detector is 94 % of the
+frame; camera motion is 7 % at full scale.
+
+Against the mission, two cores already clear three-frame confirmation at
+every altitude, 60 m included (1.34 FPS needed), and coverage everywhere.
+The 15-frame movement window (3.1-6.7 FPS) does not clear. The section 56
+estimate for four cores was 1.0-2.4 FPS; two cores measured 2.0-2.3, so the
+estimate was pessimistic.
+
+The firmware reported under-voltage and throttling during this run too
+(0x50000), and the slow tail - payload p95 1,083 ms against a 439 ms median,
+PyTorch p95 1,870 ms - is that. Temperature rose from 44 to 62 C without a
+fan. The four-core figure, and any flight, need a 5.1 V, 3 A supply.
