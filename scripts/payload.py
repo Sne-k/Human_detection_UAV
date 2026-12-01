@@ -308,7 +308,14 @@ class Detector:
             if backend == "onnx":
                 import onnxruntime as ort
 
-                weights = weights.with_suffix(".onnx")
+                # An ONNX graph has a fixed input size. An export for a
+                # particular size is named <stem>_<h>x<w>.onnx and preferred;
+                # the plain <stem>.onnx is the size it was trained at. A
+                # smaller input is a large saving on a slow board: on the
+                # Pi, 416 x 320 runs the webcam detector 2.2x faster than
+                # 640 x 480 (training_log section 58).
+                sized = weights.with_name(f"{weights.stem}_{shape[0]}x{shape[1]}.onnx")
+                weights = sized if sized.exists() else weights.with_suffix(".onnx")
 
                 if not weights.exists():
                     raise SystemExit(f"ONNX weights not found: {weights} "

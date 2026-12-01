@@ -44,6 +44,7 @@ MODELS = {
         "label": "Person detector for colour webcams (stock YOLO26n)",
         "weights": "yolo26n.pt",
         "imgsz": [480, 640],
+        "sizes": [[320, 416], [384, 512], [480, 640]],
         "classes": [0],
         "conf": 0.35,
         "note": "Tests the whole payload live. Not this project's detector.",
@@ -52,6 +53,7 @@ MODELS = {
         "label": "Deployed thermal model MT-011b",
         "weights": "release/weights/best.pt",
         "imgsz": None,
+        "sizes": [],
         "classes": None,
         "conf": 0.25,
         "note": "Needs a thermal camera. On a colour webcam it finds almost nothing.",
@@ -66,6 +68,7 @@ DEFAULTS = {
     "cores": 2,
     "ego_scale": 1.0,
     "assoc_scale": 1.0,
+    "imgsz": "320x416",
     "frames": 0,
     "record": False,
 }
@@ -218,7 +221,12 @@ class Session:
                     "--summary", str(out_dir / "summary.json"),
                     "--progress", "100000"]
 
-            if model["imgsz"]:
+            if model["sizes"] and p["imgsz"] != "native":
+                h, w = (int(v) for v in p["imgsz"].split("x"))
+                if [h, w] not in model["sizes"]:
+                    h, w = model["imgsz"]
+                argv += ["--imgsz", str(h), str(w)]
+            elif model["imgsz"]:
                 argv += ["--imgsz", *(str(v) for v in model["imgsz"])]
             if model["classes"]:
                 argv += ["--classes", *(str(c) for c in model["classes"])]
@@ -285,6 +293,8 @@ def parse_params(body):
     p["ego_scale"] = min(max(float(p["ego_scale"]), 0.25), 1.0)
     p["assoc_scale"] = min(max(float(p["assoc_scale"]), 1.0), 3.0)
     p["frames"] = max(int(p["frames"] or 0), 0)
+    if not isinstance(p["imgsz"], str) or (p["imgsz"] != "native" and p["imgsz"].count("x") != 1):
+        raise ValueError("imgsz must look like 320x416, or be native")
     p["record"] = bool(p["record"])
     return p
 
@@ -322,7 +332,10 @@ class Handler(BaseHTTPRequestHandler):
                 "system": system_status(),
             })
         elif self.path == "/options":
-            self._json({"models": {k: {"label": v["label"], "note": v["note"], "conf": v["conf"]}
+            self._json({"models": {k: {"label": v["label"], "note": v["note"], "conf": v["conf"],
+                                       "sizes": [s for s in v["sizes"]
+                                                 if (ROOT / f"yolo26n_{s[0]}x{s[1]}.onnx").exists()
+                                                 or s == v["imgsz"]]}
                                    for k, v in MODELS.items()},
                         "cameras": cameras(), "defaults": DEFAULTS,
                         "clip_available": (ROOT / "release" / "benchmark" / "clip.mp4").exists()})
@@ -423,6 +436,10 @@ pre { white-space:pre-wrap; font-size:12px; background:var(--bg); padding:10px; 
     <select id="model"></select>
     <div class="hint" id="modelnote"></div>
 
+    <label for="imgsz">Detector input size</label>
+    <select id="imgsz"></select>
+    <div class="hint">Smaller is faster. 416 x 320 is about 2x faster than 640 x 480 on the Pi and finds people as well at webcam distance.</div>
+
     <label for="source">Input</label>
     <select id="source"><option value="camera">Live camera</option><option value="clip">Recorded thermal clip (benchmark)</option></select>
 
@@ -484,6 +501,7 @@ function params() {
   return { model: $('model').value, source: $('source').value, camera: $('camera').value,
            conf: $('conf').value, cores: +$('cores').value, frames: +$('frames').value || 0,
            ego_scale: +$('ego_scale').value, assoc_scale: +$('assoc_scale').value,
+           imgsz: $('imgsz').value || '480x640',
            record: $('record').checked };
 }
 
@@ -511,6 +529,12 @@ function onModel() {
   const m = models[$('model').value];
   $('modelnote').textContent = m.note;
   $('conf').value = m.conf;
+  const sizes = m.sizes || [];
+  $('imgsz').innerHTML = sizes.length
+    ? sizes.map(s => `<option value="${s[0]}x${s[1]}">${s[1]} x ${s[0]}</option>`).join('')
+    : '<option value="native">native (fixed)</option>';
+  $('imgsz').disabled = !sizes.length;
+  if (sizes.length) $('imgsz').value = sizes[0][0] + 'x' + sizes[0][1];
 }
 
 $('model').addEventListener('change', onModel);
