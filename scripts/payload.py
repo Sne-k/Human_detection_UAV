@@ -996,7 +996,21 @@ def bridge_gap(tracker, steps, frame):
 # Main
 # ---------------------------------------------------------------------
 
-def main():
+def main(argv=None, on_frame=None, stop_event=None):
+    """
+    Run the payload. From the command line all three arguments are None.
+
+    argv        argument list, as on the command line; None reads sys.argv
+    on_frame    called after every processed frame with the annotated image
+                and a dict of what was reported for it - for a live display
+                such as pi_test_app.py. An exception in it is counted and
+                ignored, never allowed to stop the run.
+    stop_event  a threading.Event; the run finishes cleanly, with its
+                summary, once it is set
+
+    Returns the run summary, or None if no frame was processed.
+    """
+
     parser = argparse.ArgumentParser(
         description="Human-detection payload: detect, track, classify, locate",
     )
@@ -1120,7 +1134,7 @@ def main():
     parser.add_argument("--max-frames", type=int, default=0)
     parser.add_argument("--progress", type=int, default=50)
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     # Reuse the verified implementations rather than duplicating them.
     from realtime_detect import (
@@ -1427,6 +1441,8 @@ def main():
     recent_intervals = deque(maxlen=30)
     steps_bridged = 0
 
+    callback_errors = 0
+
     for frame in frames:
         # A source may supply its own capture time with each frame.
         frame, source_time = frame if isinstance(frame, tuple) else (frame, None)
@@ -1578,7 +1594,7 @@ def main():
 
             flush()
 
-            if writer is not None or args.show:
+            if writer is not None or args.show or on_frame is not None:
                 annotated = annotate(
                     frame.copy(), records,
                     {
@@ -1594,6 +1610,18 @@ def main():
 
                 if writer is not None:
                     writer.write(annotated)
+
+                if on_frame is not None:
+                    try:
+                        on_frame(annotated, {
+                            "frame": frame_index,
+                            "persons": len(records),
+                            "detections": records,
+                            "fps": instant_fps,
+                            "ego_motion": ego.status if ego is not None else None,
+                        })
+                    except Exception:  # noqa: BLE001 - a display must not stop the payload
+                        callback_errors += 1
 
                 if args.show:
                     cv2.imshow("payload", annotated)
@@ -1617,7 +1645,7 @@ def main():
         if args.max_frames and frame_index >= args.max_frames:
             break
 
-        if stop["requested"]:
+        if stop["requested"] or (stop_event is not None and stop_event.is_set()):
             break
 
     # Resolve whatever is still waiting for telemetry.
@@ -1651,7 +1679,7 @@ def main():
 
     if not frame_times:
         print("No frames processed.")
-        return
+        return None
 
     summary = {
         "models": names,
@@ -1685,6 +1713,9 @@ def main():
         "ego_motion_status": ego_status_counts if ego is not None else None,
     }
 
+    if on_frame is not None:
+        summary["display_errors"] = callback_errors
+
     print()
     print("=== run summary ===")
 
@@ -1696,6 +1727,8 @@ def main():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(summary, indent=2))
         print(f"\nWritten: {path}")
+
+    return summary
 
 
 def annotate(frame, records, stats):

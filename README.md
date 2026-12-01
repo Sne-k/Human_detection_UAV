@@ -368,6 +368,7 @@ Git worktree while datasets live in the main checkout, set `HDU_ROOT`.
 | `evaluate_frame_drops.py` | Movement labels and track identity when frames are lost - one in k, random, bursts |
 | `evaluate_tracker_stress.py` | Identity under stress: walkers, crossings, turns, descents, search-mode rates |
 | `evaluate_motion_prior.py` | Camera motion from telemetry over featureless water, straight and turning |
+| `pi_test_app.py` | Browser test console on the Pi: settings, Start/Stop, live view with detections, live stats; `launch_pi_test_app.ps1` opens it from the laptop in one click |
 | `benchmark_pi.py` | Times every stage and the whole payload on the companion computer, with temperature and throttling |
 | `simulate_mission.py` | Whole chain over geo-referenced real imagery: people found, false targets, position error vs reported uncertainty |
 
