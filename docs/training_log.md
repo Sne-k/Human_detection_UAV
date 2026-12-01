@@ -4248,3 +4248,36 @@ The firmware reported under-voltage and throttling during this run too
 (0x50000), and the slow tail - payload p95 1,083 ms against a 439 ms median,
 PyTorch p95 1,870 ms - is that. Temperature rose from 44 to 62 C without a
 fan. The four-core figure, and any flight, need a 5.1 V, 3 A supply.
+
+---
+
+## 58. Frame Rate on the Pi: Power First, Then Input Size
+
+The webcam test ran at about 2 FPS, and lower in the test console. Two
+causes, measured on the board.
+
+**The Pi was throttling itself.** On laptop USB power the firmware reported
+`0x50005` - under-voltage *now* and throttled *now* - and the CPU clock read
+600 MHz against its rated 1.8 GHz. The webcam detector at 640 x 480 took
+851-979 ms, against 412 ms for the same work in the clean benchmark of
+section 57. No software change recovers that; a 5.1 V, 3 A supply does.
+
+**A smaller input is nearly free for the webcam model.** Timed on two
+cores, in both orders to separate input size from the throttling drifting
+underneath, over the 150 recorded frames of the live webcam run:
+
+| Input | Detector, first run | Detector, reversed | Frames with a person |
+|-------|--------------------:|-------------------:|---------------------:|
+| 640 x 480 | 851 ms | 979 ms | 117 / 150 |
+| 512 x 384 | 455 ms | 625 ms | 123 / 150 |
+| 416 x 320 | 438 ms | 451 ms | 123 / 150 |
+
+About 2.2x from 640 x 480 to 416 x 320, with nobody lost: at desk distance
+a person spans hundreds of pixels. This is a property of the webcam test,
+not of the mission. The thermal model's people are 12 x 19 px, and section
+3d's sensor study measured what shrinking them costs; it stays at its
+native 640 x 512.
+
+An ONNX graph has a fixed input size, so the detector now looks for
+`<stem>_<h>x<w>.onnx` before the plain export, and the test console offers
+the webcam model at 416 x 320 (default), 512 x 384 or 640 x 480.

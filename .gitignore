@@ -60,3 +60,6 @@ venv/
 
 Thumbs.db
 .DS_Store
+
+# Test-console runs on the Pi.
+runs_app/

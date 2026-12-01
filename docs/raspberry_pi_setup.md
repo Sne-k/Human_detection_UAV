@@ -109,3 +109,21 @@ slow board, and the benchmark says whether either is needed:
   about 2.5x cheaper, at a small cost in stabilisation accuracy.
 - `--assoc-scale 2.0` keeps walking people trackable below about 2 FPS, at
   the cost of more identity swaps (training_log section 54).
+
+## 6. Test console (one click)
+
+`scripts/pi_test_app.py` is a browser console served by the Pi: the test's
+settings (model, input, camera, confidence threshold, cores, frame count,
+camera-motion and association scale, recording), Start, Stop and Preview
+buttons, the camera's live view with the detections drawn on it, and live
+frame rate, people, tracks, confidence, camera-motion state, temperature and
+power warnings. It runs the real payload, not a copy.
+
+From the laptop, `scripts/launch_pi_test_app.ps1` starts it on the Pi if
+needed, opens an SSH tunnel and opens the browser at
+`http://localhost:8765`; a desktop shortcut can point at it. The console
+listens only on the Pi's own localhost, so it is reachable through that
+tunnel and not from the rest of the network.
+
+Each run's detection stream, summary and (if chosen) annotated video are
+kept on the Pi under `~/payload/runs_app/<date-time>/`.
